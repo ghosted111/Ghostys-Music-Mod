@@ -5,15 +5,16 @@ on:
   pull_request:
 
 jobs:
-  linux-tests-and-windows-package:
+  build-windows-mod:
+    name: Build the Windows mod (zip)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Toolchains
         run: sudo apt-get update && sudo apt-get install -y ninja-build mingw-w64 zip
-      - name: Tests, Windows build and package
+      - name: Run tests, build ghostys-music.asi and the zip
         run: tools/package.sh
-      - name: Sanitizers
+      - name: Extra memory-safety test run
         run: |
           cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
@@ -27,7 +28,8 @@ jobs:
           path: dist/*.zip
 
   windows-selftest:
-    needs: linux-tests-and-windows-package
+    name: Test it on Windows
+    needs: build-windows-mod
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
