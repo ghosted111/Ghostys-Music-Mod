@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux-tests-and-windows-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: sudo apt-get update && sudo apt-get install -y ninja-build mingw-w64 zip
+      - name: Tests, Windows build and package
+        run: tools/package.sh
+      - name: Sanitizers
+        run: |
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_MODULE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build-asan
+          (cd build-asan && ctest --output-on-failure)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostys-music-mod
+          path: dist/*.zip
+
+  windows-selftest:
+    needs: linux-tests-and-windows-package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghostys-music-mod
+      - name: Run the Windows self-test from the package
+        shell: pwsh
+        run: |
+          Expand-Archive *.zip -DestinationPath pkg
+          $root = Get-ChildItem pkg | Select-Object -First 1
+          Push-Location (Join-Path $root.FullName 'selftest')
+          ./gmm_win_platform_test.exe; if ($LASTEXITCODE) { exit 1 }
+          ./gmm_plugin_host_test.exe ..\plugins\ghostys-music.asi; if ($LASTEXITCODE) { exit 1 }
