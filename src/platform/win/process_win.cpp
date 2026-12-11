@@ -152,13 +152,15 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
     if (!child)
         return -1;
     std::atomic<bool> done{false};
+    std::atomic<bool> timed_out{false};
     ChildProcess* raw = child.get();
     HANDLE timer_thread = nullptr;
     struct Ctx {
         std::atomic<bool>* done;
+        std::atomic<bool>* timed_out;
         ChildProcess* child;
         DWORD timeout;
-    } ctx{&done, raw, timeout_ms};
+    } ctx{&done, &timed_out, raw, timeout_ms};
     timer_thread = CreateThread(
         nullptr, 0,
         [](LPVOID p) -> DWORD {
@@ -166,8 +168,10 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
             const ULONGLONG deadline = GetTickCount64() + c->timeout;
             while (!c->done->load() && GetTickCount64() < deadline)
                 Sleep(20);
-            if (!c->done->load())
+            if (!c->done->load()) {
+                c->timed_out->store(true);
                 c->child->kill();
+            }
             return 0;
         },
         &ctx, 0, nullptr);
@@ -185,7 +189,8 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
         WaitForSingleObject(timer_thread, INFINITE);
         CloseHandle(timer_thread);
     }
-    return rc;
+    // A killed child reports the exit code it was killed with; the contract is -1.
+    return timed_out.load() ? -1 : rc;
 }
 
 } // namespace gmm::platform

@@ -78,6 +78,12 @@ int main(int argc, char** argv)
                                            "trailing\\", "a\\\\\"b", "", "\xE2\x99\xAA uni"};
     const int rc = run_capture(ProcessSpec{self, args, ""}, 20000, out);
     EXPECT(rc == 7);
+    // Windows programs (yt-dlp too) print CRLF; the mod's parsers trim it.
+    std::string lf;
+    for (char c : out)
+        if (c != '\r')
+            lf += c;
+    out = lf;
     std::string expect;
     for (std::size_t i = 1; i < args.size(); ++i)
         expect += args[i] + "\n";

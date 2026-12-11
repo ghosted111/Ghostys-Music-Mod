@@ -305,8 +305,15 @@ bool YtStation::load_catalog(std::size_t idx, bool allow_cache)
                 sources_[idx].failed = true;
             return false;
         }
-        platform::create_dirs(platform::parent_dir(cache_path));
-        platform::write_text_file(cache_path, yt::serialize_catalog(cat));
+        if (rc == -1) {
+            // Cut short by the timeout: play what arrived, but do not cache a
+            // partial list as if it were the whole playlist.
+            GMM_LOGW("youtube station: \"%s\": listing timed out; using %zu tracks for now, not cached",
+                     name.c_str(), cat.tracks.size());
+        } else {
+            platform::create_dirs(platform::parent_dir(cache_path));
+            platform::write_text_file(cache_path, yt::serialize_catalog(cat));
+        }
         GMM_LOGI("youtube station: \"%s\": %zu tracks (%zu unavailable skipped)", name.c_str(), cat.tracks.size(),
                  cat.skipped);
     } else {

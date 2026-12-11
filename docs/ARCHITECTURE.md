@@ -76,7 +76,7 @@ Runtime (`.ini`): `[features] portable_radio`, `youtube_station`.
 
 ## Tests (no game needed)
 
-- `gmm_tests`: 39 tests covering config, parsing, the portable radio state machine against a simulated game
+- `gmm_tests`: 41 tests covering config, parsing, the portable radio state machine against a simulated game
   (continuity, OFF, revert, cutscenes, vehicles), app focus/mute, and an end-to-end YouTube pipeline with fake
   yt-dlp/ffmpeg.
 - `gmm_plugin_host_test`: loads the built plugin like VISE does and drives it with a fake host. It checks every

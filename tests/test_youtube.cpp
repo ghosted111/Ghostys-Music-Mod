@@ -7,6 +7,7 @@
 #include "platform/process.hpp"
 
 #include <algorithm>
+#include <chrono>
 
 using namespace gmm;
 
@@ -154,4 +155,30 @@ TEST("playlist file: CRLF and a UTF-8 BOM")
         CHECK_EQ(f.entries[0].name, std::string("Chill"));
         CHECK_EQ(f.entries[1].url, std::string("https://music.youtube.com/playlist?list=PLdef"));
     }
+}
+
+TEST("catalog: yt-dlp output with Windows line endings")
+{
+    const std::string out = "dQw4w9WgXcQ\x1f" "213\x1f" "Song A\x1f" "Artist\x1f" "public\r\n"
+                            "aaaaaaaaaaa\x1f" "0\x1f" "[Private video]\x1f" "\x1f" "needs_auth\r\n"
+                            "bbbbbbbbbbb\x1f" "100\x1f" "Song B\x1f" "\x1f" "needs_auth\r\n"
+                            "ERROR: something\r\n";
+    const auto c = yt::parse_print_output(out, "P");
+    CHECK_EQ(c.tracks.size(), std::size_t{1});
+    CHECK_EQ(c.skipped, std::size_t{2});
+    if (!c.tracks.empty()) {
+        CHECK_EQ(c.tracks[0].id, std::string("dQw4w9WgXcQ"));
+        CHECK_EQ(c.tracks[0].artist, std::string("Artist"));
+    }
+}
+
+TEST("process: run_capture returns -1 when the timeout kills the child")
+{
+    std::string out;
+    const auto t0 = std::chrono::steady_clock::now();
+    const int rc = platform::run_capture(platform::ProcessSpec{"/bin/sh", {"-c", "echo partial; sleep 30"}, ""}, 300, out);
+    CHECK_EQ(rc, -1);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
+    CHECK_EQ(out, std::string("partial\n"));
+    CHECK_EQ(platform::run_capture(platform::ProcessSpec{"/bin/sh", {"-c", "exit 3"}, ""}, 5000, out), 3);
 }

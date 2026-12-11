@@ -139,13 +139,16 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
     if (!child)
         return -1;
     std::atomic<bool> done{false};
+    std::atomic<bool> timed_out{false};
     ChildProcess* raw = child.get();
     std::thread watchdog([&] {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         while (!done.load() && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        if (!done.load())
+        if (!done.load()) {
+            timed_out.store(true);
             raw->kill();
+        }
     });
     char buf[4096];
     while (true) {
@@ -158,7 +161,7 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
     const int rc = child->wait(timeout_ms);
     done.store(true);
     watchdog.join();
-    return rc;
+    return timed_out.load() ? -1 : rc;
 }
 
 } // namespace gmm::platform
