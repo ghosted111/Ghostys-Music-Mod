@@ -1,6 +1,7 @@
 // Child processes (yt-dlp, ffmpeg). Never call these on the game thread.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -29,8 +30,11 @@ public:
 // stdout is captured; stderr is discarded; no console window.
 std::unique_ptr<ChildProcess> spawn(const ProcessSpec& spec);
 
-// Runs to completion (or timeout, then kills). Returns the exit code or -1.
-int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out = 8u << 20);
+// Runs to completion, or until the timeout or `cancel` (when given and set to
+// true), which kill the child. Returns the exit code, or -1 if it was killed
+// that way or could not start.
+int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out = 8u << 20,
+                const std::atomic<bool>* cancel = nullptr);
 
 // Quoting used to build a Windows command line (exposed for tests).
 std::string quote_windows_arg(const std::string& arg);

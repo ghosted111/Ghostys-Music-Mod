@@ -4,12 +4,12 @@
 
 namespace gmm::platform {
 
-bool download_file(const std::string&, const std::string&)
+bool download_file(const std::string&, const std::string&, const std::atomic<bool>*)
 {
     return false;
 }
 
-bool extract_zip_member(const std::string&, const std::string&, const std::string&)
+bool extract_zip_member(const std::string&, const std::string&, const std::string&, const std::atomic<bool>*)
 {
     return false;
 }

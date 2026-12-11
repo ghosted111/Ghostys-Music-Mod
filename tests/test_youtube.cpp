@@ -7,7 +7,9 @@
 #include "platform/process.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <thread>
 
 using namespace gmm;
 
@@ -181,4 +183,20 @@ TEST("process: run_capture returns -1 when the timeout kills the child")
     CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
     CHECK_EQ(out, std::string("partial\n"));
     CHECK_EQ(platform::run_capture(platform::ProcessSpec{"/bin/sh", {"-c", "exit 3"}, ""}, 5000, out), 3);
+}
+
+TEST("process: run_capture stops at once when its cancel flag is set")
+{
+    std::atomic<bool> cancel{false};
+    std::thread t([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        cancel.store(true);
+    });
+    std::string out;
+    const auto t0 = std::chrono::steady_clock::now();
+    const int rc = platform::run_capture(platform::ProcessSpec{"/bin/sh", {"-c", "sleep 30"}, ""}, 60000, out,
+                                         1024, &cancel);
+    t.join();
+    CHECK_EQ(rc, -1);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
 }

@@ -145,7 +145,8 @@ std::unique_ptr<ChildProcess> spawn(const ProcessSpec& spec)
     return std::make_unique<WinChild>(pi.hProcess, job, rd);
 }
 
-int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out)
+int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out,
+                const std::atomic<bool>* cancel)
 {
     out.clear();
     auto child = spawn(spec);
@@ -158,15 +159,16 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
     struct Ctx {
         std::atomic<bool>* done;
         std::atomic<bool>* timed_out;
+        const std::atomic<bool>* cancel;
         ChildProcess* child;
         DWORD timeout;
-    } ctx{&done, &timed_out, raw, timeout_ms};
+    } ctx{&done, &timed_out, cancel, raw, timeout_ms};
     timer_thread = CreateThread(
         nullptr, 0,
         [](LPVOID p) -> DWORD {
             auto* c = static_cast<Ctx*>(p);
             const ULONGLONG deadline = GetTickCount64() + c->timeout;
-            while (!c->done->load() && GetTickCount64() < deadline)
+            while (!c->done->load() && GetTickCount64() < deadline && !(c->cancel && c->cancel->load()))
                 Sleep(20);
             if (!c->done->load()) {
                 c->timed_out->store(true);

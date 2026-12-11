@@ -104,23 +104,31 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
                                                 gmm::platform::create_input_device(),
                                                 gmm::platform::create_audio_output());
 
+        // Start the background work before the game can call us: if anything
+        // here throws, nothing is registered yet and `state` (the only owner)
+        // cleans up exactly once while unwinding.
+        state->app->start();
+
         g_state = state.get();
         vise_handle_t handle{};
         if (const auto st = api.register_tick(&on_tick, nullptr, &handle); st != VISE_OK) {
             g_state = nullptr;
+            state->app->shutdown();
             gmm::log::close_file();
-            return st;
+            return st;   // `state` is freed here
         }
         state->tick = handle;
-        state->app->start();
-        state.release();
-        gmm::log::drain_to_host(&host_log);
+        state.release();   // owned through g_state until vise_plugin_shutdown
+        try {
+            gmm::log::drain_to_host(&host_log);
+        } catch (...) {
+        }
         return VISE_OK;
     } catch (...) {
-        if (g_state) {
-            delete g_state;
-            g_state = nullptr;
-        }
+        // Only reachable before the tick was registered and before ownership
+        // moved to g_state; the unique_ptr has already freed the state.
+        g_state = nullptr;
+        gmm::log::close_file();
         return VISE_ERR_INTERNAL;
     }
 }

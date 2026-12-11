@@ -223,7 +223,9 @@ void PortableRadio::hold_native_off(IGame& game, const RadioSnapshot& snap, bool
         if (held_restore_ && !observe_only_)
             game.turn_player_radio_off(true);
     } else {
-        if (held_restore_ && !snap.in_vehicle && !observe_only_ && enabled_)
+        // Whatever the hold switched off is switched back on, also when the
+        // portable radio feature itself is disabled (the hold applies either way).
+        if (held_restore_ && !snap.in_vehicle && !observe_only_)
             game.turn_player_radio_on(true);
         held_restore_ = false;
     }

@@ -29,7 +29,7 @@ How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · Research and licen
 ## What is verified and what is not
 
 Verified without the game:
-- 41 unit/integration tests plus a test that loads the real plugin through VISE's plugin ABI with a simulated
+- 44 unit/integration tests plus a test that loads the real plugin through VISE's plugin ABI with a simulated
   game. They pass on Linux, including under AddressSanitizer, UBSan and ThreadSanitizer.
 - The Windows `.asi` cross-compiles with no warnings, exports only `vise_plugin_init` / `vise_plugin_shutdown`,
   and needs no extra DLLs.

@@ -78,6 +78,7 @@ void YtStation::start()
 {
     if (running_.exchange(true))
         return;
+    stopping_.store(false);
     set_health(Health::Starting, "worker starting");
     worker_ = std::thread([this] { run(); });
 }
@@ -87,6 +88,10 @@ void YtStation::stop()
     if (!running_.exchange(false)) {
         return;
     }
+    // First: every child process and download the threads may be waiting on
+    // watches this flag, so the joins below return promptly (game shutdown must
+    // never wait for a playlist listing or a 200 MB tool download).
+    stopping_.store(true);
     {
         std::lock_guard<std::mutex> lk(cv_mu_);
     }
@@ -205,7 +210,7 @@ bool YtStation::ensure_tools()
         set_health(Health::Loading, "downloading playback tools (first start only)");
         if (!platform::file_exists(tools_.yt_dlp)) {
             GMM_LOGI("youtube station: downloading yt-dlp");
-            if (!platform::download_file(std::string(yt::kYtDlpUrl), tools_.yt_dlp))
+            if (!platform::download_file(std::string(yt::kYtDlpUrl), tools_.yt_dlp, &stopping_))
                 return false;
         }
         if (!running_.load())
@@ -213,8 +218,8 @@ bool YtStation::ensure_tools()
         if (!platform::file_exists(tools_.deno)) {
             GMM_LOGI("youtube station: downloading deno (JavaScript runtime yt-dlp needs for YouTube)");
             const std::string zip = platform::join(paths_.tools_dir, "deno.zip");
-            const bool ok = platform::download_file(std::string(yt::kDenoZipUrl), zip) &&
-                            platform::extract_zip_member(zip, std::string("deno") + kExe, paths_.tools_dir);
+            const bool ok = platform::download_file(std::string(yt::kDenoZipUrl), zip, &stopping_) &&
+                            platform::extract_zip_member(zip, std::string("deno") + kExe, paths_.tools_dir, &stopping_);
             platform::remove_file(zip);
             if (!ok)
                 return false;
@@ -224,8 +229,8 @@ bool YtStation::ensure_tools()
         if (!platform::file_exists(tools_.ffmpeg)) {
             GMM_LOGI("youtube station: downloading ffmpeg (about 200 MB, once)");
             const std::string zip = platform::join(paths_.tools_dir, "ffmpeg.zip");
-            const bool ok = platform::download_file(std::string(yt::kFfmpegZipUrl), zip) &&
-                            platform::extract_zip_member(zip, std::string("ffmpeg") + kExe, paths_.tools_dir);
+            const bool ok = platform::download_file(std::string(yt::kFfmpegZipUrl), zip, &stopping_) &&
+                            platform::extract_zip_member(zip, std::string("ffmpeg") + kExe, paths_.tools_dir, &stopping_);
             platform::remove_file(zip);
             if (!ok)
                 return false;
@@ -295,7 +300,7 @@ bool YtStation::load_catalog(std::size_t idx, bool allow_cache)
     if (!from_cache) {
         std::string out;
         platform::ProcessSpec spec{tools_.yt_dlp, yt::list_playlist_args(tools_, url), paths_.tools_dir};
-        const int rc = platform::run_capture(spec, 180000, out);
+        const int rc = platform::run_capture(spec, 180000, out, 8u << 20, &stopping_);
         cat = yt::parse_print_output(out, name);
         if (cat.tracks.empty()) {
             GMM_LOGW("youtube station: \"%s\": no playable tracks (yt-dlp exit %d). Is the playlist public or unlisted?",
@@ -445,6 +450,9 @@ std::string YtStation::download(const std::string& video_id, std::shared_ptr<pla
     {
         std::lock_guard<std::mutex> lk(dl_mu_);
         *slot = proc;
+        // stop() may have run cancel_downloads() between spawn() and here.
+        if (stopping_.load())
+            proc->kill();
     }
     std::string out;
     char buf[4096];
@@ -475,6 +483,8 @@ void YtStation::cancel_downloads()
     std::lock_guard<std::mutex> lk(dl_mu_);
     if (active_download_)
         active_download_->kill();
+    if (stopping_.load() && prefetch_download_)
+        prefetch_download_->kill();
 }
 
 void YtStation::start_prefetch(const std::string& video_id)
@@ -737,7 +747,7 @@ void YtStation::run()
                 updated = true;
                 std::string out;
                 platform::ProcessSpec spec{tools_.yt_dlp, yt::update_args(), paths_.tools_dir};
-                const int rc = platform::run_capture(spec, 120000, out);
+                const int rc = platform::run_capture(spec, 120000, out, 8u << 20, &stopping_);
                 GMM_LOGI("youtube station: yt-dlp update check finished (exit %d)", rc);
             }
             set_health(Health::Loading, "loading playlists");

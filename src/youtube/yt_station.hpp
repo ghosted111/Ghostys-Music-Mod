@@ -114,6 +114,7 @@ private:
 
     // Shared with the game thread
     std::atomic<bool> running_{false};
+    std::atomic<bool> stopping_{false};   // set first in stop(); cancels child processes and downloads
     std::atomic<bool> want_play_{false};
     std::atomic<int> volume_{100};
     std::atomic<int> pending_track_delta_{0};

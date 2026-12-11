@@ -161,3 +161,40 @@ TEST("yt pipeline: no playlists configured -> NoPlaylists, file created")
     st.stop();
     std::filesystem::remove_all(root);
 }
+
+TEST("yt pipeline: stop() during a playlist listing that never finishes returns promptly")
+{
+    // GitHub issue #1 (P1): stop() joined the worker while yt-dlp listed a
+    // playlist, so closing the game could wait up to three minutes.
+    const auto root = std::filesystem::temp_directory_path() / ("gmm-yt-hang-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    const std::string dir = root.string();
+    const std::string tools = platform::join(dir, "tools");
+    platform::create_dirs(tools);
+    write_exec(platform::join(tools, "yt-dlp"),
+               "#!/bin/bash\necho \"$@\" >> \"$(dirname \"$0\")/calls.log\"\n"
+               "printf 'aaaaaaaaaaa\\0373\\037Partial\\037B\\037public\\n'\nexec sleep 300\n");
+    write_exec(platform::join(tools, "ffmpeg"), kFakeFfmpeg);
+    write_exec(platform::join(tools, "deno"), "#!/bin/sh\nexit 0\n");
+    platform::write_text_file(platform::join(dir, "youtube.txt"), "Hang=https://www.youtube.com/playlist?list=PLhang\n");
+
+    Config cfg;
+    cfg.auto_update_ytdlp = false;
+    YtStation st(cfg, {platform::join(dir, "youtube.txt"), tools, platform::join(dir, "cache")});
+    st.start();
+    CHECK(wait_for(
+        [&] {
+            return platform::read_text_file(platform::join(tools, "calls.log")).value_or("").find("--flat-playlist") !=
+                   std::string::npos;
+        },
+        5.0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const auto t0 = std::chrono::steady_clock::now();
+    st.stop();
+    const auto took = std::chrono::steady_clock::now() - t0;
+    CHECK(took < std::chrono::seconds(3));
+    CHECK(st.health() == YtStation::Health::Stopped);
+    // The cut-short listing was not cached as the whole playlist.
+    CHECK(platform::list_files(platform::join(dir, "cache/catalogs")).empty());
+    std::filesystem::remove_all(root);
+}

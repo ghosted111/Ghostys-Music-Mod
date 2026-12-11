@@ -132,7 +132,8 @@ std::unique_ptr<ChildProcess> spawn(const ProcessSpec& spec)
     return std::make_unique<PosixChild>(pid, fds[0]);
 }
 
-int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out)
+int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& out, std::size_t max_out,
+                const std::atomic<bool>* cancel)
 {
     out.clear();
     auto child = spawn(spec);
@@ -143,7 +144,7 @@ int run_capture(const ProcessSpec& spec, std::uint32_t timeout_ms, std::string& 
     ChildProcess* raw = child.get();
     std::thread watchdog([&] {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        while (!done.load() && std::chrono::steady_clock::now() < deadline)
+        while (!done.load() && std::chrono::steady_clock::now() < deadline && !(cancel && cancel->load()))
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         if (!done.load()) {
             timed_out.store(true);

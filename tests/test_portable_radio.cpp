@@ -178,6 +178,32 @@ TEST("portable: observe_only and mode=off never write to the game")
     CHECK(r2.pr.status() == PortableRadio::Status::Disabled);
 }
 
+TEST("portable: the YouTube hotkey hold gives the radio back even with mode=off")
+{
+    // GitHub issue #1 (P2): the hold switched an on-foot station off, and with
+    // the portable radio disabled the release never switched it back on.
+    Config off;
+    off.portable_mode = PortableMode::Off;
+    Rig r(off);
+    r.game.radio_on = true;   // playing on foot by the game's own means (e.g. headphones)
+    r.game.tune(0x2222u);
+    r.run(0.5);
+    auto snap = RadioObserver::read(r.game, r.now);
+    r.pr.hold_native_off(r.game, snap, true);
+    CHECK(!r.game.radio_on);
+    snap = RadioObserver::read(r.game, r.now);
+    r.pr.hold_native_off(r.game, snap, false);
+    CHECK(r.game.radio_on);
+    // Nothing to give back if the radio was off when the hold began.
+    r.game.radio_on = false;
+    const int calls = r.game.turn_on_calls;
+    snap = RadioObserver::read(r.game, r.now);
+    r.pr.hold_native_off(r.game, snap, true);
+    snap = RadioObserver::read(r.game, r.now);
+    r.pr.hold_native_off(r.game, snap, false);
+    CHECK_EQ(r.game.turn_on_calls, calls);
+}
+
 TEST("portable: unload restores only what the mod changed")
 {
     Rig r;
